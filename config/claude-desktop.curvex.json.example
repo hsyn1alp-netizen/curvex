@@ -1,0 +1,9 @@
+{
+  "_comment": "Optional: for Claude Desktop (claude_desktop_config.json). ADD this entry next to your existing 'solidpilot' entry — never replace it. Adjust the paths. Claude Code users: use install.ps1 / config/register-curvex.cmd instead.",
+  "mcpServers": {
+    "curvex": {
+      "command": "C:\\Curvex\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\Curvex\\adapters\\claude\\server.py"]
+    }
+  }
+}

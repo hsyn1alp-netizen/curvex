@@ -1,0 +1,775 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "curvex/feature-graph/curvex-1.0",
+ "title": "Curvex surface Feature Graph IR",
+ "_meta": {
+  "version": "curvex-1.0",
+  "units": "lengths METERS, angles RADIANS",
+  "status": "Curvex hybrid vocabulary: sketches, curves and surfaces, plus solid features, solid modifications, surface-to-solid routes, body operations, feature renaming, save and STEP export — a whole product in ONE graph. Derived from SolidPilot's feature-graph schema (v0.7.2-draft).",
+  "compiler": "compiler/solidworks/curvex_compiler (ir_schema.py is the machine-readable registry; tests/test_ir_schema_contract.py diffs it against this file)"
+ },
+ "covered_subset": {
+  "_note": "Every array here is diffed against curvex_compiler/ir_schema.py by test_ir_schema_contract.py.",
+  "node_types": [
+   "appearance",
+   "body_ops",
+   "boundary_surface",
+   "continuity_check",
+   "curve",
+   "edit_face",
+   "export",
+   "extend_surface",
+   "fill_surface",
+   "fillet_surface",
+   "knit_surface",
+   "loft_surface",
+   "plane",
+   "rename",
+   "save",
+   "sketch",
+   "sketch_3d",
+   "solid_feature",
+   "solid_modify",
+   "split_surface",
+   "surface",
+   "surface_to_solid",
+   "sweep_surface",
+   "thicken_surface",
+   "trim_surface",
+   "untrim_surface",
+   "verify"
+  ],
+  "datums": [
+   "front",
+   "right",
+   "top"
+  ],
+  "expectations": [
+   "any",
+   "closed",
+   "open",
+   "solid"
+  ],
+  "continuity_levels": [
+   "G0",
+   "G1",
+   "G2",
+   "G3"
+  ],
+  "sketch_entity_kinds": [
+   "arc",
+   "arc_center",
+   "circle",
+   "ellipse",
+   "line",
+   "point",
+   "rectangle",
+   "spline"
+  ],
+  "sketch3d_entity_kinds": [
+   "line_3d",
+   "point",
+   "spline_3d"
+  ],
+  "plane_modes": [
+   "normal_to_curve",
+   "offset",
+   "through_points"
+  ],
+  "curve_types": [
+   "composite",
+   "equation_spline_3d",
+   "helix",
+   "intersection",
+   "projected",
+   "spline_3d",
+   "xyz_points"
+  ],
+  "surface_types": [
+   "extruded",
+   "mid_surface",
+   "offset",
+   "planar",
+   "revolved",
+   "ruled"
+  ],
+  "edit_face_operations": [
+   "delete",
+   "delete_fill",
+   "delete_patch",
+   "intersect",
+   "move_offset",
+   "move_translate",
+   "replace"
+  ],
+  "reference_as": [
+   "axis",
+   "curve",
+   "feature",
+   "plane",
+   "sketch",
+   "surface"
+  ]
+ },
+ "references": {
+  "description": "Anywhere inside a node's params, {\"node\": \"<earlier id>\"} is replaced at run time by that node's runtime feature/sketch name (as a selection spec, or a bare name for 'plane'/'sketch'). Optional 'as' (sketch|feature|curve|surface|plane|axis), 'segment' (sketch segment name, e.g. 'Spline1'), 'mark'.",
+  "selection_specs": "Besides node references, any selection list accepts the low-level specs: {type:'face'|'edge'|'body', index:n} (global indices from analyze_surface), {type:'vertex', x,y,z}, {type:'sketch_segment', name:'Spline1@3DSketch1'}, {type:'feature'|'sketch'|'plane', name}."
+ },
+ "type": "object",
+ "required": [
+  "nodes"
+ ],
+ "properties": {
+  "version": {
+   "const": "curvex-1.0"
+  },
+  "units": {
+   "const": "m"
+  },
+  "expect": {
+   "enum": [
+    "any",
+    "closed",
+    "open",
+    "solid"
+   ],
+   "description": "Optional final topology expectation; appended as a verify node."
+  },
+  "nodes": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/node"
+   }
+  }
+ },
+ "$defs": {
+  "node": {
+   "type": "object",
+   "required": [
+    "id",
+    "type"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "type": {
+     "enum": [
+      "appearance",
+      "body_ops",
+      "boundary_surface",
+      "continuity_check",
+      "curve",
+      "edit_face",
+      "export",
+      "extend_surface",
+      "fill_surface",
+      "fillet_surface",
+      "knit_surface",
+      "loft_surface",
+      "plane",
+      "rename",
+      "save",
+      "sketch",
+      "sketch_3d",
+      "solid_feature",
+      "solid_modify",
+      "split_surface",
+      "surface",
+      "surface_to_solid",
+      "sweep_surface",
+      "thicken_surface",
+      "trim_surface",
+      "untrim_surface",
+      "verify"
+     ]
+    }
+   }
+  },
+  "node_types": {
+   "boundary_surface": {
+    "tool": "boundary_surface",
+    "required": [
+     "direction1"
+    ],
+    "enums": {},
+    "description": "-> boundary_surface. direction1 (mark 1), direction2 (mark 2)."
+   },
+   "continuity_check": {
+    "tool": "analyze_surface",
+    "required": [
+     "face_a",
+     "face_b",
+     "require"
+    ],
+    "enums": {
+     "require": [
+      "G0",
+      "G1",
+      "G2",
+      "G3"
+     ]
+    },
+    "description": "READ-ONLY analyze_surface(mode=continuity). Fails the build unless faces face_a/face_b reach at least `require` (G0..G3)."
+   },
+   "curve": {
+    "tool": "create_curve",
+    "required": [
+     "curve"
+    ],
+    "enums": {
+     "curve": [
+      "composite",
+      "equation_spline_3d",
+      "helix",
+      "intersection",
+      "projected",
+      "spline_3d",
+      "xyz_points"
+     ]
+    },
+    "description": "Curve feature -> create_curve(type=curve). spline_3d / equation_spline_3d / xyz_points / projected / composite / helix / intersection; other params as create_curve."
+   },
+   "edit_face": {
+    "tool": "edit_face",
+    "required": [
+     "operation"
+    ],
+    "enums": {
+     "operation": [
+      "delete",
+      "delete_fill",
+      "delete_patch",
+      "intersect",
+      "move_offset",
+      "move_translate",
+      "replace"
+     ]
+    },
+    "description": "-> edit_face. operation delete|delete_patch|delete_fill|replace|move_offset|move_translate|intersect."
+   },
+   "extend_surface": {
+    "tool": "extend_surface",
+    "required": [
+     "targets"
+    ],
+    "enums": {},
+    "description": "-> extend_surface. targets (open edges / faces), distance or up_to."
+   },
+   "fill_surface": {
+    "tool": "fill_surface",
+    "required": [
+     "boundary"
+    ],
+    "enums": {},
+    "description": "-> fill_surface. boundary (closed loop), optional constraint_curves, curvature_control contact|tangent|curvature."
+   },
+   "fillet_surface": {
+    "tool": "fillet_surface",
+    "required": [
+     "radius"
+    ],
+    "enums": {
+     "mode": [
+      "edge",
+      "face"
+     ]
+    },
+    "description": "-> fillet_surface. radius (m); mode face (face_set1/face_set2) | edge (edges)."
+   },
+   "knit_surface": {
+    "tool": "knit_surface",
+    "required": [
+     "surfaces"
+    ],
+    "enums": {},
+    "description": "-> knit_surface. surfaces, tolerance (m, 1e-7..1e-4), try_form_solid."
+   },
+   "loft_surface": {
+    "tool": "loft_surface",
+    "required": [
+     "profiles"
+    ],
+    "enums": {},
+    "description": "-> loft_surface. profiles (>=2, in order, mark 1), guides (mark 2)."
+   },
+   "plane": {
+    "tool": "add_reference_geometry",
+    "required": [],
+    "enums": {
+     "mode": [
+      "normal_to_curve",
+      "offset",
+      "through_points"
+     ]
+    },
+    "description": "Reference plane -> add_reference_geometry. mode=offset (datum + offset m) | normal_to_curve (refs=[curve, point]) | through_points (refs=[p1,p2,p3])."
+   },
+   "sketch": {
+    "tool": "create_sketch",
+    "required": [
+     "on",
+     "entities"
+    ],
+    "enums": {},
+    "description": "2D sketch on a datum or an earlier plane node -> create_sketch + add_sketch_entity per entity. entities[].kind in sketch_entity_kinds; params exactly as add_sketch_entity (meters)."
+   },
+   "sketch_3d": {
+    "tool": "create_sketch",
+    "required": [
+     "entities"
+    ],
+    "enums": {},
+    "description": "3D sketch -> create_sketch(sketch_3d=true) + add_sketch_entity. entities[].kind in sketch3d_entity_kinds (spline_3d points=[x,y,z,...])."
+   },
+   "split_surface": {
+    "tool": "split_surface",
+    "required": [
+     "faces"
+    ],
+    "enums": {
+     "mode": [
+      "intersect",
+      "project"
+     ]
+    },
+    "description": "-> split_surface. faces; mode project (sketch) | intersect (tools)."
+   },
+   "surface": {
+    "tool": "create_surface",
+    "required": [
+     "surface"
+    ],
+    "enums": {
+     "surface": [
+      "extruded",
+      "mid_surface",
+      "offset",
+      "planar",
+      "revolved",
+      "ruled"
+     ]
+    },
+    "description": "Surface feature -> create_surface(type=surface): planar / extruded / revolved / offset / ruled / mid_surface; params as create_surface."
+   },
+   "sweep_surface": {
+    "tool": "sweep_surface",
+    "required": [
+     "path"
+    ],
+    "enums": {},
+    "description": "-> sweep_surface. profile (mark 1), path (mark 4), guides (mark 2)."
+   },
+   "thicken_surface": {
+    "tool": "thicken_surface",
+    "required": [
+     "surface"
+    ],
+    "enums": {
+     "direction": [
+      "both",
+      "side1",
+      "side2"
+     ]
+    },
+    "description": "-> thicken_surface. surface, thickness (m), direction side1|side2|both, fill_volume."
+   },
+   "trim_surface": {
+    "tool": "trim_surface",
+    "required": [
+     "trim_tools",
+     "pieces"
+    ],
+    "enums": {
+     "mode": [
+      "mutual",
+      "standard"
+     ]
+    },
+    "description": "-> trim_surface. trim_tools, pieces=[{x,y,z}] picked AFTER PreTrimSurface, pick_action keep|remove."
+   },
+   "untrim_surface": {
+    "tool": "untrim_surface",
+    "required": [
+     "targets"
+    ],
+    "enums": {},
+    "description": "-> untrim_surface. targets."
+   },
+   "verify": {
+    "tool": "analyze_surface",
+    "required": [
+     "expect"
+    ],
+    "enums": {
+     "expect": [
+      "any",
+      "closed",
+      "open",
+      "solid"
+     ]
+    },
+    "description": "READ-ONLY analyze_surface(mode=validate). Fails the build unless every body is valid AND matches expect (any|open|closed|solid)."
+   },
+   "solid_feature": {
+    "tool": "solid_feature",
+    "required": [
+     "feature"
+    ],
+    "enums": {
+     "feature": [
+      "cut",
+      "extrude",
+      "loft",
+      "revolve",
+      "revolve_cut",
+      "sweep",
+      "sweep_cut"
+     ],
+     "end_condition": [
+      "blind",
+      "mid_plane",
+      "offset_from_surface",
+      "through_all",
+      "through_all_both",
+      "up_to_body",
+      "up_to_next",
+      "up_to_surface",
+      "up_to_vertex"
+     ]
+    },
+    "description": "-> solid_feature(type=feature). feature extrude|cut|revolve|revolve_cut|sweep|sweep_cut|loft; sketch / profile / path / profiles / guides / up_to as references; depth, end_condition, draft_angle, merge, flip_side ... as solid_feature. The classic hybrid move: extrude a sketch up_to a surface node."
+   },
+   "solid_modify": {
+    "tool": "solid_modify",
+    "required": [
+     "operation"
+    ],
+    "enums": {
+     "operation": [
+      "chamfer",
+      "draft",
+      "fillet",
+      "shell"
+     ],
+     "profile": [
+      "circular",
+      "curvature_continuous"
+     ]
+    },
+    "description": "-> solid_modify. operation shell (thickness, faces) | draft (neutral, faces, angle) | fillet (edges/faces, radius, profile circular|curvature_continuous = G2) | chamfer (edges, distance)."
+   },
+   "surface_to_solid": {
+    "tool": "surface_to_solid",
+    "required": [
+     "operation"
+    ],
+    "enums": {
+     "operation": [
+      "cut_with_surface",
+      "intersect",
+      "knit_solid",
+      "thicken_fill"
+     ]
+    },
+    "description": "-> surface_to_solid. operation cut_with_surface (surface, flip) | knit_solid (surfaces) | thicken_fill (surface) | intersect (surfaces)."
+   },
+   "body_ops": {
+    "tool": "body_ops",
+    "required": [
+     "operation"
+    ],
+    "enums": {
+     "operation": [
+      "combine",
+      "delete",
+      "hide",
+      "keep",
+      "mirror",
+      "move_copy",
+      "show",
+      "split"
+     ],
+     "mode": [
+      "add",
+      "common",
+      "subtract"
+     ]
+    },
+    "description": "-> body_ops. operation hide|show|delete|keep|combine (mode)|split (tools)|mirror (plane: datum or {node})|move_copy (translate, rotate_x/y/z, copy). bodies = body specs."
+   },
+   "rename": {
+    "tool": "edit_feature",
+    "required": [
+     "new_name"
+    ],
+    "enums": {},
+    "description": "-> edit_feature(action=rename). target {node: id} (or feature_name) + new_name; later references to that node use the new name."
+   },
+   "save": {
+    "tool": "save_document",
+    "required": [
+     "file_path"
+    ],
+    "enums": {},
+    "description": "-> save_document(file_path). Full path incl. .SLDPRT."
+   },
+   "export": {
+    "tool": "export_document",
+    "required": [
+     "file_path",
+     "format"
+    ],
+    "enums": {
+     "format": [
+      "IGES",
+      "STEP",
+      "STL"
+     ]
+    },
+    "description": "-> export_document(format, file_path). format STEP|IGES|STL."
+   },
+   "appearance": {
+    "tool": "set_appearance",
+    "required": [
+     "targets"
+    ],
+    "enums": {
+     "finish": [
+      "blue_anodized",
+      "brass",
+      "carbon",
+      "cast_aluminum",
+      "ceramic_white",
+      "chrome",
+      "cobalt_glaze",
+      "copper",
+      "glass",
+      "gloss_black",
+      "heat_blued_steel",
+      "machined_aluminum",
+      "matte_black",
+      "polished_gold",
+      "red_anodized",
+      "rubber",
+      "satin_steel",
+      "titanium"
+     ]
+    },
+    "description": "-> set_appearance(targets, finish, color). targets [{type: body|face|feature|part, index|name}]; finish preset and/or color '#RRGGBB'. Display only; colour last."
+   }
+  }
+ },
+ "examples": [
+  {
+   "version": "curvex-1.0",
+   "units": "m",
+   "expect": "open",
+   "nodes": [
+    {
+     "id": "p1",
+     "type": "sketch",
+     "on": "front",
+     "entities": [
+      {
+       "kind": "spline",
+       "points": [
+        -0.05,
+        0,
+        0,
+        0.02,
+        0.05,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p2",
+     "type": "plane",
+     "datum": "front",
+     "offset": 0.08
+    },
+    {
+     "id": "p3",
+     "type": "sketch",
+     "on": {
+      "node": "p2"
+     },
+     "entities": [
+      {
+       "kind": "spline",
+       "points": [
+        -0.05,
+        0.01,
+        0,
+        0.035,
+        0.05,
+        0.01
+       ]
+      }
+     ]
+    },
+    {
+     "id": "s1",
+     "type": "loft_surface",
+     "profiles": [
+      {
+       "node": "p1"
+      },
+      {
+       "node": "p3"
+      }
+     ]
+    },
+    {
+     "id": "v1",
+     "type": "verify",
+     "expect": "open"
+    }
+   ]
+  },
+  {
+   "version": "curvex-1.0",
+   "units": "m",
+   "expect": "solid",
+   "nodes": [
+    {
+     "id": "top_profile",
+     "type": "sketch",
+     "on": "right",
+     "entities": [
+      {
+       "kind": "spline",
+       "points": [
+        -0.006,
+        0.006,
+        0.0,
+        0.009,
+        0.03,
+        0.031,
+        0.066,
+        0.0398,
+        0.098,
+        0.0351,
+        0.12,
+        0.009,
+        0.126,
+        0.004
+       ]
+      }
+     ]
+    },
+    {
+     "id": "top_skin",
+     "type": "surface",
+     "surface": "extruded",
+     "sketch": {
+      "node": "top_profile"
+     },
+     "depth": 0.09,
+     "end_condition": "mid_plane"
+    },
+    {
+     "id": "outline",
+     "type": "sketch",
+     "on": "top",
+     "entities": [
+      {
+       "kind": "spline",
+       "points": [
+        0,
+        0.0005,
+        0.021,
+        0.007,
+        0.0285,
+        0.04,
+        0.032,
+        0.078,
+        0.027,
+        0.108,
+        0.012,
+        0.1195,
+        0,
+        0.1205,
+        -0.012,
+        0.1195,
+        -0.027,
+        0.108,
+        -0.032,
+        0.078,
+        -0.0285,
+        0.04,
+        -0.021,
+        0.007,
+        0,
+        0.0005
+       ]
+      }
+     ]
+    },
+    {
+     "id": "body",
+     "type": "solid_feature",
+     "feature": "extrude",
+     "sketch": {
+      "node": "outline"
+     },
+     "end_condition": "up_to_surface",
+     "up_to": {
+      "node": "top_skin"
+     }
+    },
+    {
+     "id": "hide_skin",
+     "type": "body_ops",
+     "operation": "delete",
+     "bodies": [
+      {
+       "type": "body",
+       "index": 1
+      }
+     ]
+    },
+    {
+     "id": "shell",
+     "type": "solid_modify",
+     "operation": "shell",
+     "thickness": 0.0015,
+     "faces": [
+      {
+       "type": "face",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "id": "name_body",
+     "type": "rename",
+     "target": {
+      "node": "body"
+     },
+     "new_name": "Final_Solid"
+    },
+    {
+     "id": "check",
+     "type": "verify",
+     "expect": "solid"
+    },
+    {
+     "id": "save",
+     "type": "save",
+     "file_path": "C:\\\\Curvex\\\\examples\\\\mouse.SLDPRT"
+    },
+    {
+     "id": "step",
+     "type": "export",
+     "format": "STEP",
+     "file_path": "C:\\\\Curvex\\\\examples\\\\mouse.step"
+    }
+   ]
+  }
+ ]
+}

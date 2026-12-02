@@ -1,0 +1,729 @@
+{
+  "activate_document": {
+    "description": "Switches the active SolidWorks document to an already-open one by title. Lifecycle op — does NOT check or increment state_version and does NOT change geometry. Lets a caller read/compare another open document (e.g. activate the original, analyze it, activate the copy).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "title": "string (required — the title of an already-OPEN document, e.g. 'gear' or 'gear.SLDPRT')"
+      }
+    },
+    "output": "→ see execution-response.json — CadState.ActiveDocument holds the now-active document title"
+  },
+  "add_dimension": {
+    "description": "Applies a smart dimension to a sketch segment by selecting it via a point on the segment. px/py must lie on or very near the target segment (e.g. the midpoint of a line). This approach works reliably for any sketch geometry, not just simple rectangles.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "px": "number (X coordinate of a point on the target segment, in document units)",
+        "py": "number (Y coordinate of a point on the target segment, in document units)",
+        "value": "number (dimension value in document units)",
+        "label_offset_x": "number (optional, default 0.0 — X offset from px for the dimension label position)",
+        "label_offset_y": "number (optional, default -0.015 — Y offset from py for the dimension label position)"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "add_reference_geometry": {
+    "description": "Creates reference geometry in the active part. type='plane': offset plane from ref_plane_name by offset (meters). type='axis': axis at intersection of two planes/edges (entity1_name/type and entity2_name/type). type='point': reference point at a vertex (px, py, pz).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "type": "string (required: 'plane', 'axis', or 'point')",
+        "ref_plane_name": "string (plane only — base plane name, e.g. 'Front Plane')",
+        "offset": "number (plane only — offset distance in meters)",
+        "entity1_name": "string (axis only — first plane or edge name)",
+        "entity1_type": "string (axis only — 'PLANE' or 'EDGE', default 'PLANE')",
+        "entity2_name": "string (axis only — second plane or edge name)",
+        "entity2_type": "string (axis only — 'PLANE' or 'EDGE', default 'PLANE')",
+        "px": "number (point only — X coordinate of vertex)",
+        "py": "number (point only — Y coordinate of vertex)",
+        "pz": "number (point only — Z coordinate of vertex)",
+        "refs": "string — default \"\" (Curvex extension) — JSON array string (selection specs / numbers, see recipe://usage/surface)"
+      }
+    },
+    "output": "→ see execution-response.json — created feature name in CadState.Features[0] (e.g. 'Plane1', 'Axis1')"
+  },
+  "add_sketch_constraint": {
+    "description": "Applies a geometric constraint to sketch entities in the active sketch. Single-entity constraints (horizontal, vertical) need only px1/py1. Two-entity constraints (coincident, parallel, perpendicular, tangent, equal, midpoint) also require px2/py2. entity_type1/2 defaults to 'SKETCHSEGMENT'; use 'SKETCHPOINT' for point-based constraints.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "constraint_type": "string (required: 'horizontal', 'vertical', 'coincident', 'parallel', 'perpendicular', 'tangent', 'equal', 'midpoint')",
+        "px1": "number (required — X coordinate of point on first entity)",
+        "py1": "number (required — Y coordinate of point on first entity)",
+        "px2": "number (optional — X coordinate of point on second entity; required for two-entity constraints)",
+        "py2": "number (optional — Y coordinate of point on second entity; required for two-entity constraints)",
+        "entity_type1": "string (optional, default 'SKETCHSEGMENT' — 'SKETCHSEGMENT' or 'SKETCHPOINT')",
+        "entity_type2": "string (optional, default 'SKETCHSEGMENT' — 'SKETCHSEGMENT' or 'SKETCHPOINT')"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "add_sketch_entities": {
+    "description": "Batch form of add_sketch_entity: creates MANY sketch entities in the active sketch in ONE call. 'segments' is an array of entity records, each record = add_sketch_entity's params for one entity (entity_type + its coordinates; per-record 'construction' supported; a spline record's 'points' is a plain number array). Records are created in array order under ONE AddToDB bracket. NOT transactional: on the first failing record the call returns FAILED naming segments[i] and how many earlier records were created (they remain in the sketch); state_version bumps only on COMPLETED. result_geometry echoes a compact {segment_count, counts per entity_type} — no per-segment geometry (use analyze_model sketch mode for exact readback).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "segments": "string (required — JSON array of entity records '[{\"entity_type\":\"line\",\"x1\":0,...},...]'; parsed by the adapter into an object array)"
+      }
+    },
+    "output": "→ see execution-response.json (add_sketch_entities returns result_geometry: {segment_count, counts})"
+  },
+  "add_sketch_entity": {
+    "description": "Adds a sketch entity to the active sketch. Supported types: 'rectangle' (x1,y1,x2,y2), 'circle' (cx,cy,radius), 'line' (x1,y1,x2,y2), 'arc' (x1,y1 start, x2,y2 end, xm,ym mid-arc point), 'arc_center' (cx,cy exact center, x1,y1 start, x2,y2 end, direction +1 CCW/-1 CW — radius-exact, stable for shallow arcs; created with SketchManager.AddToDB=true so SW input inference/snapping cannot skew the radius), 'ellipse' (cx,cy center, x1,y1 major-axis point, x2,y2 minor-axis point), 'spline' (points=[x1,y1,...] through-points), 'fillet' (vx,vy vertex to round, radius), 'chamfer' (vx,vy vertex to cut, distance). Mirror of analyze_model's sketch-segment output (every emitted segment kind maps to an entity_type here). On COMPLETED the response carries result_geometry: the REAL created geometry read back from SW (not the input) for in-band self-verification. New entity types are added at the execution layer without changing this schema.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "entity_type": "string (required: 'rectangle', 'circle', 'line', 'arc', 'arc_center', 'ellipse', 'spline', 'fillet', 'chamfer')",
+        "x1": "number (rectangle/line/arc/arc_center: X of first/start point; ellipse: X of major-axis point)",
+        "y1": "number (rectangle/line/arc/arc_center: Y of first/start point; ellipse: Y of major-axis point)",
+        "x2": "number (rectangle/line/arc/arc_center: X of second/end point; ellipse: X of minor-axis point)",
+        "y2": "number (rectangle/line/arc/arc_center: Y of second/end point; ellipse: Y of minor-axis point)",
+        "xm": "number (arc: X of mid-arc point)",
+        "ym": "number (arc: Y of mid-arc point)",
+        "cx": "number (circle/arc_center/ellipse: center X)",
+        "cy": "number (circle/arc_center/ellipse: center Y)",
+        "radius": "number (circle/fillet: radius)",
+        "vx": "number (fillet/chamfer: X of vertex)",
+        "vy": "number (fillet/chamfer: Y of vertex)",
+        "distance": "number (chamfer: equal distance on both sides)",
+        "direction": "number (arc_center: sweep sense from start to end, +1 CCW / -1 CW; default +1; ignored by other types)",
+        "points": "string (spline: JSON array of flat through-points '[x1,y1,x2,y2,...]', >= 2 points; parsed by the adapter into a number array; ignored by other types)",
+        "construction": "boolean (optional, default false — convert the created entity to CONSTRUCTION/reference geometry; mirrors analyze_model's per-segment 'construction' flag so analyzed construction entities can be reproduced)",
+        "z1": "number — default 0.0 (Curvex extension)",
+        "z2": "number — default 0.0 (Curvex extension)"
+      }
+    },
+    "output": "→ see execution-response.json (add_sketch_entity additionally returns result_geometry: the real created segment geometry, read-only — does NOT affect state_version)"
+  },
+  "analyze_model": {
+    "description": "Analyzes the active part document without modifying it. Does NOT increment state_version. analysis_type='mass_properties': returns volume, surface_area, center of gravity (cx/cy/cz). analysis_type='geometry': returns bodies, faces, edges, vertices counts. analysis_type='edges': returns one JSON object listing every solid edge with start/end/midpoint 3D coords (meters, rounded to 6 decimals; closed/circular edges also include length) — pick an edge index (the `i` field) for add_edge_feature edge_indices, or a midpoint for coordinate selection. Slowest mode on very large parts (COM-bound). analysis_type='faces': returns one JSON object listing every solid face with a stable index `i` (planar faces also carry normal, area, and a representative on-plane point) — pick a face index for create_sketch(on_face, face_index). analysis_type='features': the COMPACT part recipe (default 'understand the part' read) — ordered feature tree (name/type, suppressed only when true), deduped driving dimensions (SI, rounded to 6 decimals), a per-sketch SUMMARY (segment counts + an inline {cx,cy,r} for single-full-circle profiles; NO per-segment coordinate dump), each sketch's plane {ref:'Front/Top/Right Plane', offset}, each extrude/cut's {end, depth (blind only), reversed}, pattern semantics, and equations + globals; features are in tree (history) order. analysis_type='sketch' (requires 'name'): ONE sketch's full geometry (every segment, rounded to 6 decimals) + plane — use only when exact sketch coordinates are needed. analysis_type='feature_map': per-feature geometry ATTRIBUTION — walks the tree base→end with the ROLLBACK BAR (swMoveRollbackBarTo_e) and diffs the topology between stops inside the tool; consumed_edges (both endpoints gone — trimmed neighbours excluded) are the deterministic fillet/chamfer edge anchors (PRE-feature geometry), created_faces are genuinely new surfaces (trimmed existing planes excluded). Non-destructive: the bar is restored to the end in finally; nothing is saved.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "analysis_type": "string (required: 'mass_properties', 'geometry', 'bodies', 'edges', 'faces', 'features', 'sketch', or 'feature_map')",
+        "name": "string (required only for analysis_type='sketch' — the sketch feature name, e.g. 'Sketch2')",
+        "from_feature": "string (optional, feature_map only — start the walk at this tree feature name; default = tree base)",
+        "to_feature": "string (optional, feature_map only — end the walk at this tree feature name; default = tree end)",
+        "near": "string (optional, edges/faces only — JSON '[x,y,z]' in meters; return only entities nearest this point instead of the full dump, each annotated with dist and its stable index i; blank = full dump, backward compatible)",
+        "k": "integer (optional, edges/faces only — keep only the k nearest to 'near'; 0 = no cap)",
+        "axis": "string (optional, edges/faces only — JSON '[x,y,z]'; keep only entities whose direction is ~parallel to axis: faces filter by planar NORMAL, edges by chord direction)"
+      }
+    },
+    "output": "→ see execution-response.json — results encoded in CadState.Features list. mass_properties/geometry: flat 'key=value' strings. edges: a single JSON string {edge_count, edges:[{i,start,end,mid}]} (closed/circular edges also carry length). faces: a single JSON string {face_count, faces:[{i, planar, area, normal?, point?}]} (normal/point only for planar faces). features: a single consolidated JSON string {feature_count, features[], equations[]} — sketches carry a summary (counts [+circle]); NO raw segments. sketch: a single JSON string {name, sketch:{counts, segments[]}, plane} for the one named sketch. feature_map: a single JSON string {feature_count, map:[{feature, type, suppressed?, delta:{faces,edges,vertices}, consumed_edges:[{mid,len}], created_faces:[{point, normal?, planar, area}]}]} — coords in meters rounded to 6 decimals; delta/consumed/created present only for unsuppressed solid-affecting features (sketches/ref geometry are listed name+type only)."
+  },
+  "close_document": {
+    "description": "Closes the active SolidWorks document, optionally saving before closing.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "save": "boolean (true to save before closing, false to discard changes)",
+        "close_all": "boolean (optional, default false - close ALL open documents incl. invisibly-loaded component docs via CloseAllDocuments(true); a per-active-doc close loop can never reach those, and a lingering same-TITLE doc blocks opening another folder's part (error 65536) and locks files"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "create_sketch": {
+    "description": "Creates a new sketch on a plane OR on an existing model face. Default: plane name. With on_face=true, select the face by face_index (PREFERRED — the i-th face from analyze_model(faces); robust on revolve end-caps where a coordinate pick is ambiguous) or by a point (face_x,face_y,face_z) on the planar face. Enables sketching on existing geometry (e.g. a recess/hub on a part face, a bore on a shaft end). Auto-exits any active sketch first.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "plane": "string (plane mode — e.g. Front Plane, Top Plane, Right Plane, or a named ref plane like Plane1; required unless on_face)",
+        "on_face": "boolean (optional, default false — sketch on a model face instead of a plane)",
+        "face_index": "integer (on_face, PREFERRED — index of the target face from analyze_model(faces); bypasses coordinate picking. Takes priority over face_x/y/z)",
+        "face_x": "number (on_face — X of a point ON the target planar face, meters)",
+        "face_y": "number (on_face — Y of a point ON the target planar face, meters)",
+        "face_z": "number (on_face — Z of a point ON the target planar face, meters)",
+        "sketch_3d": "boolean — default false (Curvex extension)"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "edit_feature": {
+    "description": "Discriminated structural edit of a named feature: suppress | unsuppress | delete | rename. Each rebuilds and bumps state_version. NOTE: suppress/delete change topology, so earlier coordinate/edge/face selections may no longer resolve — re-query analyze_model afterwards.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "feature_name": "string (required — exact feature-tree name, e.g. 'Boss-Extrude1')",
+        "action": "string (required: 'suppress', 'unsuppress', 'delete', or 'rename')",
+        "new_name": "string (required only for action='rename' — the new feature name)"
+      }
+    },
+    "output": "→ see execution-response.json — CadState.Features[0] holds the (possibly renamed) feature name (delete works for any feature type incl. sketches); empty for delete"
+  },
+  "edit_sketch": {
+    "description": "Reopens an existing sketch feature for editing. Counterpart to create_sketch. Returns COMPLETED with ActiveSketch set to the sketch name. Exit by calling extrude_feature or any feature tool (which exits sketch mode automatically).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "sketch_name": "string (required — exact sketch feature name, e.g. 'Sketch1')"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "ensure_ready": {
+    "description": "Lifecycle/bootstrap — NOT a state-versioned CAD op. Served on its own POST /ensure_ready route (not /api/tool/execute), so it carries no operation_id/state_version. Ensures the execution server is running and SolidWorks is attached, launching SolidWorks via COM ONLY when no SLDWORKS process exists at all. Does NOT open or create any document. Does NOT increment state_version. SINGLE-INSTANCE DISCIPLINE (2026-07-30, KNOWN-LIMITATIONS #14): a failed COM attach does not mean SolidWorks is absent — a running instance can be missing from the Running Object Table (still starting up, or at a different integrity level because one side is elevated). When a process exists but the attach fails, this retries the attach for 30s and then FAILS with a diagnostic naming the PIDs and the likely cause, rather than launching a duplicate.",
+    "input": {
+      "params": {}
+    },
+    "output": "{ status, comAttached, swLaunched, activeDocument, swVersion, stateVersion } (or comAttached=false + launchError/ensureError on failure; ensureError also carries solidworksProcessCount when the attach failed while a process was running)"
+  },
+  "export_document": {
+    "description": "Exports the active SolidWorks document to a file without closing it. DWG/DXF require an active drawing document. PDF uses SolidWorks PDF export options. state_version is NOT incremented (no CAD state change).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "format": "string (required: 'STEP', 'IGES', 'STL', 'PDF', 'DWG', 'DXF' — DWG/DXF require active drawing doc)",
+        "file_path": "string (required — full output path including filename and extension)"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "get_recipe": {
+    "description": "The Curvex surface-modeling recipe, served by section (adapter-side; reads cad-planner/recipe-usage.md and the curvex-1.0 feature-graph schema). Read-only.",
+    "input": {
+      "operation_id": "n/a — pure file read, no execution call",
+      "state_version": "n/a — pure file read, no execution call",
+      "params": {
+        "section": "string — one of index, contract, surface, curves, quality, forward, verification, coverage, feature_graph_schema (default index)"
+      }
+    },
+    "output": "The requested recipe section as markdown (or the trimmed contract JSON for the two schema sections)."
+  },
+  "get_selection": {
+    "description": "Reports what the USER currently has selected in the SolidWorks GUI — the inverse of index-based selection. When the user clicks a face/edge/vertex/plane in the window (e.g. while describing what to do), this returns each selected entity mapped to the SAME stable index analyze_model(faces/edges) uses, so the AI knows exactly which geometry the user means. A selected FACE → {type:'face', i, planar, normal?, area, point?} → feed i to create_sketch(on_face=true, face_index=i). A selected EDGE → {type:'edge', i, start, end, mid} → feed i to add_edge_feature(edge_indices='[i]'). Also reports vertices (point) and reference planes (name). Read-only: does NOT change state_version and does NOT clear the selection — but call it BEFORE any tool that clears the selection (create_sketch/add_edge_feature/extrude cut, etc.).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {}
+    },
+    "output": "→ see execution-response.json — results encoded in CadState.Features as a single JSON string {selected_count, selection:[{type, i?, ...geometry}]}. type ∈ face|edge|vertex|plane|other. face carries i/planar/area/normal?/point?; edge carries i/start/end/mid(+length if closed); vertex carries point; plane carries name. i = -1 if the selected face/edge could not be matched to a solid-body index."
+  },
+  "modify_dimension": {
+    "description": "Universal parametric edit: sets a named display dimension's value in SI units (meters for length, radians for angle), rebuilds, and bumps state_version. Pairs with analyze_model(features), which reports each feature's dimension full-names + SI values. The keystone for building variants.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "name": "string (required — dimension full-name exactly as analyze_model(features) reports it, e.g. 'D1@Boss-Extrude1@Part.Part')",
+        "value": "number (required — new value in SI: meters for length/distance, radians for angle)"
+      }
+    },
+    "output": "→ see execution-response.json (additionally returns result_geometry {dimension, requested, effective}: the value read back from SolidWorks after rebuild, for in-band verification)"
+  },
+  "open_document": {
+    "description": "Opens an EXISTING file from disk (counterpart to open_new_part, which makes a blank doc). Native .sldprt/.sldasm/.slddrw open directly by type (from the extension). Foreign formats use a STAGED import (2026-07-09, proven live): OpenDoc6 first; on null (with 3D Interconnect issues OpenDoc6 returns errors=2097152 swFileRequiresRepairError even for valid files) fall back to LoadFile4 = the CLASSIC translator (STEP/IGES/NX .prt proven); as a last resort enable Interconnect (toggle 691) and retry once. as_assembly=true (foreign only): an ASSEMBLY STEP - the classic translator would import it as a MULTIBODY PART, so Interconnect is enabled just for that open (toggle restored after). Makes the opened document active and bumps state_version.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "file_path": "string (required — full path to the file to open; .sldprt/.sldasm/.slddrw native, .ipt/.CATPart/STEP/IGES/Parasolid imported as a part via 3D Interconnect)",
+        "as_assembly": "boolean (optional, default false - foreign files only: import an assembly STEP as a real ASSEMBLY via 3D Interconnect instead of the classic multibody-part import; NOTE on this install OpenDoc6-via-Interconnect currently fails with swFileRequiresRepairError - the fallback path for assembly ground truth is per-part import + STEP-parsed placements)"
+      }
+    },
+    "output": "→ see execution-response.json — CadState.ActiveDocument = opened doc title; DocumentType = PART/ASSEMBLY/DRAWING; Features[0] = file name"
+  },
+  "open_new_part": {
+    "description": "Opens a new part document in SolidWorks, establishing the active document context for subsequent operations.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "template_path": "string (optional — full path to a part template; uses the default part template if omitted)"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "save_document": {
+    "description": "Saves the active SolidWorks document to disk. With file_path, does a SaveAs to that path (creating the directory); without it, an in-place Save (only if the document already has a path). Does NOT increment state_version (no geometry change). A part must be saved to disk before a drawing view can reference it.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "file_path": "string (optional — full output path incl. extension: .sldprt/.sldasm/.slddrw; in-place save if omitted)"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "submit_feature_graph": {
+    "description": "Builds surfaces from a Curvex surface Feature Graph IR (curvex-1.0) through curvex_compiler (adapter-side orchestration over the low-level tools). verify / continuity_check nodes fail the build when the geometry does not meet them.",
+    "input": {
+      "operation_id": "n/a at this level — each lowered sub-op carries its own operation_id (uuid4) and state_version on /api/tool/execute",
+      "state_version": "n/a at this level — the adapter resyncs its local state_version from GET /state after the run",
+      "params": {
+        "graph": "string (required — JSON Feature Graph IR per cad-planner/contracts/feature-graph.schema.json; lengths in METERS, angles in RADIANS)",
+        "fresh_document": "boolean (optional, default true — open a new blank document first: part graphs a part, assembly graphs an assembly; false = build into the current active document)"
+      }
+    },
+    "output": "Per-node report string: COMPLETED (nodes built) or FAILED (feature-level error + how far it got). Partial geometry may remain on failure (CAD ops are not transactional). Not itself in the state_version/idempotency envelope; its sub-ops are."
+  },
+  "verify_state": {
+    "description": "Reads and returns the current CAD state without modifying the document, used to confirm expected state before or after operations.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {}
+    },
+    "output": "→ see execution-response.json"
+  },
+  "analyze_surface": {
+    "description": "Curvex. READ-ONLY surface reader and quality analysis over solid AND sheet bodies: bodies/faces/edges enumeration (global indices), feature health, six-property validation with classification, G0-G3 continuity, surface-to-surface deviation, curvature. Does not change state_version; mode bodies/validate clears a VERIFICATION_REQUIRED latch.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "mode": "string — one of bodies, faces, edges, health, validate, continuity, deviation, curvature — default \"bodies\"",
+        "expect": "string — one of any, open, closed, solid — default \"any\"",
+        "body_index": "integer — default -1",
+        "open_only": "boolean — default false",
+        "max_items": "integer — default 500 — minimum 1 — maximum 5000",
+        "face_a": "integer — default -1",
+        "face_b": "integer — default -1",
+        "edge": "integer — default -1",
+        "up_to": "string — one of G0, G1, G2, G3 — default \"G2\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "g0_tol_mm": "number — default 0.01 — exclusiveMinimum 0",
+        "g1_tol_deg": "number — default 0.1 — exclusiveMinimum 0",
+        "g2_tol_pct": "number — default 5.0 — exclusiveMinimum 0",
+        "g3_tol_pct": "number — default 10.0 — exclusiveMinimum 0",
+        "search_radius_mm": "number — default 0.5 — exclusiveMinimum 0",
+        "from_faces": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "to_faces": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "spacing_mm": "number — default 1.0 — exclusiveMinimum 0",
+        "max_points": "integer — default 2000 — minimum 100 — maximum 10000",
+        "signed": "boolean — default true",
+        "symmetric": "boolean — default false",
+        "face": "integer — default -1",
+        "grid": "integer — default 20 — minimum 5 — maximum 30",
+        "pull": "string — default \"[0,1,0]\"",
+        "min_draft_deg": "number — default 1.0",
+        "faces": "string — default \"\"",
+        "samples": "integer — default 60",
+        "view": "string — one of right, front, top — default \"right\"",
+        "reference_image": "string — default \"\"",
+        "match_iou": "number — default 0.9",
+        "max_dev_pct": "number — default 2.0",
+        "stations": "integer — default 20",
+        "allow_mirror": "boolean — default true"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "boundary_surface": {
+    "description": "Curvex. Boundary surface (InsertNetBlend2): direction-1 curves mark 1, direction-2 curves mark 2, optional per-curve tangency. COMPLETED requires a new healthy feature and +1 sheet body.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "direction1": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "direction2": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "curve_tangency": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "force_non_rational": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "create_curve": {
+    "description": "Curvex. Creates a curve: 3D through-point spline or equation spline (in a new 3D sketch), curve through XYZ points, projected, composite, helix, or intersection curves. COMPLETED only when the new feature exists and rebuilds cleanly.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "type": "string (required) — one of spline_3d, equation_spline_3d, xyz_points, projected, composite, helix, intersection",
+        "points": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "closed": "boolean — default false",
+        "natural_ends": "boolean — default false",
+        "x_expression": "string — default \"\"",
+        "y_expression": "string — default \"\"",
+        "z_expression": "string — default \"\"",
+        "t_start": "string — default \"0\"",
+        "t_end": "string — default \"1\"",
+        "sketch": "string — default \"\"",
+        "onto": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "reverse": "boolean — default false",
+        "segments": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "entities": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "defined_by": "string — one of height_and_pitch, pitch_and_revolution, height_and_revolution, spiral — default \"height_and_pitch\"",
+        "height": "number — default 0.0",
+        "pitch": "number — default 0.0",
+        "revolutions": "number — default 0.0",
+        "taper_angle": "number — default 0.0",
+        "start_angle": "number — default 0.0",
+        "clockwise": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "create_surface": {
+    "description": "Curvex. Creates a sheet body: planar, extruded, revolved, offset, ruled or mid-surface. COMPLETED requires a new healthy feature and +1 sheet body.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "type": "string (required) — one of planar, extruded, revolved, offset, ruled, mid_surface",
+        "sketch": "string — default \"\"",
+        "boundary": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "depth": "number — default 0.0",
+        "depth2": "number — default 0.0",
+        "end_condition": "string — one of blind, mid_plane, through_all — default \"blind\"",
+        "reverse": "boolean — default false",
+        "draft_angle": "number — default 0.0",
+        "draft_outward": "boolean — default false",
+        "cap_ends": "boolean — default false",
+        "axis": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "angle": "number — default 6.283185307179586",
+        "angle2": "number — default 0.0",
+        "revolve_type": "string — one of one_direction, mid_plane, two_direction — default \"one_direction\"",
+        "faces": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "distance": "number — default 0.0",
+        "edges": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "ruled_type": "string — one of normal, tangent, tapered_to_vector, perpendicular_to_vector, sweep — default \"normal\"",
+        "vector": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "flip_dir": "boolean — default false",
+        "trim_and_sew": "boolean — default false",
+        "placement": "number — default 0.5 — minimum 0 — maximum 1",
+        "knit": "boolean — default true",
+        "alternate_face": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "edit_face": {
+    "description": "Curvex. Delete (patch/fill), replace, offset/translate faces, or intersect surfaces into a solid.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "operation": "string (required) — one of delete, delete_patch, delete_fill, replace, move_offset, move_translate, intersect",
+        "faces": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "replacement": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "distance": "number — default 0.0",
+        "vector": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "bodies": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "merge": "boolean — default true",
+        "consume_surfaces": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "extend_surface": {
+    "description": "Curvex. Extends a surface across open edges/faces by distance or up to a point/surface (InsertExtendSurface).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "targets": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "distance": "number — default 0.0",
+        "end_condition": "string — one of distance, up_to_point, up_to_surface — default \"distance\"",
+        "up_to": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "extension_type": "string — one of same_surface, linear — default \"same_surface\""
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "fill_surface": {
+    "description": "Curvex. Filled surface (InsertFillSurface2) inside a closed boundary with contact/tangent/curvature control and optional constraint curves.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "boundary": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "constraint_curves": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "curvature_control": "string — one of contact, tangent, curvature — default \"contact\"",
+        "curvature_control_per_edge": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "resolution": "integer — default 3 — minimum 1 — maximum 3",
+        "merge_result": "boolean — default false",
+        "optimize": "boolean — default false",
+        "direction_faces": "string — default \"\"",
+        "tangent_tol_deg": "number — default 1.0",
+        "accept_deg": "number — default 1.0"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "fillet_surface": {
+    "description": "Curvex. Face fillet between two face sets (marks 2/4) or constant-radius edge fillet on a surface body (FeatureFillet3).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "radius": "number (required) — exclusiveMinimum 0 — Fillet radius in METERS",
+        "mode": "string — one of face, edge — default \"face\"",
+        "face_set1": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "face_set2": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "edges": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "propagate": "boolean — default true"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "knit_surface": {
+    "description": "Curvex. Knits surfaces into one body (InsertSewRefSurface); with try_form_solid a solid is required, formed by a Thicken fill-volume fallback when SolidWorks only closes the sheet.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "surfaces": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "tolerance": "number — default 2.5e-06 — minimum 1e-07 — maximum 0.0001",
+        "try_form_solid": "boolean — default false",
+        "require_solid": "boolean — default true",
+        "merge_entities": "boolean — default true",
+        "gap_max": "number — default 0.0",
+        "solid_fallback": "boolean — default true"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "loft_surface": {
+    "description": "Curvex. Lofted surface (InsertLoftRefSurface2): ordered profiles mark 1, guides mark 2. COMPLETED requires a new healthy feature and +1 sheet body.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "profiles": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "guides": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "closed": "boolean — default false",
+        "start_tangency": "integer — default 0",
+        "end_tangency": "integer — default 0",
+        "force_non_rational": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "modify_spline": {
+    "description": "Curvex. Inspects / edits an existing spline (points, control points, tangency and curvature handles, weights, relax, simplify) in a 2D or 3D sketch and returns its state.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "sketch": "string (required)",
+        "segment": "string (required)",
+        "actions": "string — default \"[{\\\"action\\\":\\\"inspect\\\"}]\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "continue_on_error": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "split_surface": {
+    "description": "Curvex. Split line by projecting a sketch onto faces or by intersecting faces with planes/surfaces.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "faces": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "mode": "string — one of project, intersect — default \"project\"",
+        "sketch": "string — default \"\"",
+        "tools": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "single_direction": "boolean — default false",
+        "reverse": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "sweep_surface": {
+    "description": "Curvex. Swept surface (InsertSweepSurface3): profile mark 1, path mark 4, guides mark 2; or a circular profile. COMPLETED requires a new healthy feature and +1 sheet body.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "path": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "profile": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "guides": "string — default \"\" — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "circular_profile": "boolean — default false",
+        "circular_diameter": "number — default 0.0",
+        "twist_control": "integer — default 0",
+        "twist_angle": "number — default 0.0",
+        "start_tangency": "integer — default 0",
+        "end_tangency": "integer — default 0",
+        "path_align": "integer — default 0",
+        "merge_smooth_faces": "boolean — default true",
+        "keep_tangency": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "thicken_surface": {
+    "description": "Curvex. Thickens a surface into a solid (FeatureBossThicken), or fills a closed surface volume.",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "surface": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "thickness": "number — default 0.0",
+        "direction": "string — one of side1, side2, both — default \"side1\"",
+        "fill_volume": "boolean — default false",
+        "merge": "boolean — default true"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "trim_surface": {
+    "description": "Curvex. Standard or mutual surface trim (PreTrimSurface + piece picking + PostTrimSurface).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "trim_tools": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "pieces": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "mode": "string — one of standard, mutual — default \"standard\"",
+        "pick_action": "string — one of keep, remove — default \"keep\"",
+        "knit_result": "boolean — default false"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "untrim_surface": {
+    "description": "Curvex. Untrims a surface face or edges (InsertUntrimSurface2).",
+    "input": {
+      "operation_id": "string (required, unique idempotency key)",
+      "state_version": "integer (required, must match current execution state)",
+      "params": {
+        "targets": "string (required) — JSON array string (selection specs / numbers, see recipe://usage/surface)",
+        "face_untrim": "string — one of all_edges, internal_edges, external_edges — default \"all_edges\"",
+        "edge_untrim": "string — one of extend, connect — default \"extend\"",
+        "distance": "number — default 0.15",
+        "merge": "boolean — default true"
+      }
+    },
+    "output": "→ see execution-response.json"
+  },
+  "solid_feature": {
+    "description": "Curvex. Solid feature for HYBRID surface work (meters / radians). COMPLETED requires a new healthy",
+    "input": {
+      "params": {
+        "type": "string — one of extrude, cut, revolve, revolve_cut, sweep, sweep_cut, loft — required",
+        "sketch": "string — default \"\"",
+        "depth": "number — default 0.0",
+        "depth2": "number — default 0.0",
+        "end_condition": "string — one of blind, through_all, through_all_both, mid_plane, up_to_next, up_to_surface, offset_from_surface, up_to_body, up_to_vertex — default \"blind\"",
+        "end_condition2": "string — default \"\"",
+        "up_to": "string — default \"\"",
+        "offset": "number — default 0.0",
+        "offset_reverse": "boolean — default false",
+        "start_offset": "number — default 0.0",
+        "direction": "string — default \"\"",
+        "reverse": "boolean — default false",
+        "flip_side": "boolean — default false",
+        "draft_angle": "number — default 0.0",
+        "draft_outward": "boolean — default false",
+        "merge": "boolean — default true",
+        "bodies": "string — default \"\"",
+        "axis": "string — default \"\"",
+        "angle": "number — default 6.283185307179586",
+        "angle2": "number — default 0.0",
+        "revolve_type": "string — one of one_direction, mid_plane, two_direction — default \"one_direction\"",
+        "profile": "string — default \"\"",
+        "path": "string — default \"\"",
+        "guides": "string — default \"\"",
+        "profiles": "string — default \"\"",
+        "circular_profile": "boolean — default false",
+        "circular_diameter": "number — default 0.0",
+        "closed": "boolean — default false",
+        "start_tangency": "integer — default 0",
+        "end_tangency": "integer — default 0"
+      }
+    }
+  },
+  "solid_modify": {
+    "description": "Curvex. Modify a solid (meters / radians). Selection params take a JSON array string of selection specs (see recipe://usage/surface), e.g. '[{\"type\":\"sketch\",\"name\":\"Sketch1\"}]' or '[{\"type\":\"face\",\"index\":3}]'.",
+    "input": {
+      "params": {
+        "operation": "string — one of shell, draft, fillet, chamfer — required",
+        "thickness": "number — default 0.0",
+        "outward": "boolean — default false",
+        "faces": "string — default \"\"",
+        "bodies": "string — default \"\"",
+        "neutral": "string — default \"\"",
+        "angle": "number — default 0.0",
+        "flip": "boolean — default false",
+        "propagate_tangent": "boolean — default true",
+        "edges": "string — default \"\"",
+        "radius": "number — default 0.0",
+        "profile": "string — one of circular, curvature_continuous — default \"circular\"",
+        "propagate": "boolean — default true",
+        "distance": "number — default 0.0",
+        "distance2": "number — default 0.0"
+      }
+    }
+  },
+  "surface_to_solid": {
+    "description": "Curvex. From surfaces to a solid — the documented routes. Selection params take a JSON array string of selection specs (see recipe://usage/surface), e.g. '[{\"type\":\"sketch\",\"name\":\"Sketch1\"}]' or '[{\"type\":\"face\",\"index\":3}]'.",
+    "input": {
+      "params": {
+        "operation": "string — one of cut_with_surface, knit_solid, thicken_fill, intersect — required",
+        "surface": "string — default \"\"",
+        "surfaces": "string — default \"\"",
+        "bodies": "string — default \"\"",
+        "flip": "boolean — default false",
+        "keep_piece_index": "integer — default 0",
+        "tolerance": "number — default 2.5e-06",
+        "merge": "boolean — default true",
+        "consume_surfaces": "boolean — default false"
+      }
+    }
+  },
+  "body_ops": {
+    "description": "Curvex. Multibody management (master-model technique). `bodies` = JSON array string of selection specs (see recipe://usage/surface), e.g. '[{\"type\":\"sketch\",\"name\":\"Sketch1\"}]' or '[{\"type\":\"face\",\"index\":3}]' of body specs",
+    "input": {
+      "params": {
+        "operation": "string — one of hide, show, delete, keep, combine, split, mirror, move_copy — required",
+        "bodies": "string — default \"\"",
+        "mode": "string — one of add, subtract, common — default \"add\"",
+        "tools": "string — default \"\"",
+        "consume": "boolean — default false",
+        "plane": "string — default \"\"",
+        "merge": "boolean — default true",
+        "knit": "boolean — default false",
+        "translate": "string — default \"\"",
+        "rotate_x": "number — default 0.0",
+        "rotate_y": "number — default 0.0",
+        "rotate_z": "number — default 0.0",
+        "copy": "boolean — default false",
+        "copies": "integer — default 1"
+      }
+    }
+  },
+  "reference_image": {
+    "description": "Curvex. Insert a Sketch Picture (product photo, side view, drawing) into the ACTIVE 2D sketch to trace",
+    "input": {
+      "params": {
+        "file_path": "string — required",
+        "width": "number — default 0.0",
+        "x": "number — default 0.0",
+        "y": "number — default 0.0"
+      }
+    }
+  },
+  "rebuild_execution": {
+    "description": "Curvex. MAINTENANCE: rebuild the Curvex execution server (C#) from its source with build.ps1 and",
+    "input": {
+      "params": {
+        "confirm": "boolean — default false"
+      }
+    }
+  },
+  "set_appearance": {
+    "description": "Curvex. Colour + finish (display only; no feature, geometry unchanged). targets = JSON list of",
+    "input": {
+      "params": {
+        "targets": "string — required",
+        "finish": "string — one of , cast_aluminum, machined_aluminum, titanium, satin_steel, chrome, polished_gold, copper, brass, heat_blued_steel, matte_black, gloss_black, carbon, red_anodized, blue_anodized, ceramic_white, cobalt_glaze, rubber, glass — default \"\"",
+        "color": "string — default \"\"",
+        "shininess": "number — default -1",
+        "specular": "number — default -1",
+        "transparency": "number — default -1"
+      }
+    }
+  }
+}

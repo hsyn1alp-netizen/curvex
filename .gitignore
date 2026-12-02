@@ -1,0 +1,22 @@
+# Curvex
+.venv/
+.vs/
+[Bb]in/
+[Oo]bj/
+execution/solidworks/packages/
+tools/nuget.exe
+*.nupkg
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+*.log
+config/install.log
+adapters/claude/.env
+config/backup/
+config/test/
+config/original-manifest.txt
+config/register-curvex.cmd
+dist/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,75 @@
+{
+ "COMPLETED": {
+  "operation_id": "string",
+  "status": "COMPLETED",
+  "verified": "boolean",
+  "state_version": "integer",
+  "cad_state": "→ state-format.json structure",
+  "error": null
+ },
+ "FAILED": {
+  "operation_id": "string",
+  "status": "FAILED",
+  "state_version": "integer (current state, not advanced)",
+  "cad_state": "→ state-format.json structure",
+  "error": {
+   "code": "string (e.g. FEATURE_CREATION_FAILED)",
+   "message": "string (human readable)"
+  }
+ },
+ "DUPLICATE": {
+  "operation_id": "string",
+  "status": "DUPLICATE",
+  "last_known_state_version": "integer",
+  "error": null
+ },
+ "CONTENDED (Curvex)": {
+  "_note": "Curvex: delivered as status FAILED with error.code CONTENDED and a 'contention' object. Never retried by the adapter.",
+  "operationId": "string",
+  "status": "FAILED",
+  "verified": false,
+  "stateVersion": "integer (before_write: unchanged; after_write: the incremented value — the write DID run)",
+  "contention": {
+   "phase": "before_write | after_write",
+   "write_applied": "no | yes | unknown",
+   "source": "mutex | fingerprint | original_state_version",
+   "expected / actual": "fingerprints (source=fingerprint)",
+   "original_state_version_before / _after": "integers (source=original_state_version)"
+  },
+  "error": {
+   "code": "CONTENDED",
+   "message": "string"
+  }
+ },
+ "VERIFICATION_REQUIRED (Curvex)": {
+  "_note": "Returned for every write while the contention latch is set; nothing was executed. Cleared by verify_state or analyze_surface(mode=bodies|validate).",
+  "status": "FAILED",
+  "error": {
+   "code": "VERIFICATION_REQUIRED",
+   "message": "string"
+  }
+ },
+ "SURFACE WRITE result_geometry (Curvex)": {
+  "tool": "string",
+  "feature": "string — main feature created",
+  "new_features": [
+   "string"
+  ],
+  "health": {
+   "error_code": "int (GetErrorCode2)",
+   "is_warning": "bool",
+   "suppressed": "bool",
+   "ok": "bool",
+   "type": "string"
+  },
+  "bodies_before / bodies_after": {
+   "solid_bodies": "int",
+   "sheet_bodies": "int",
+   "faces": "int",
+   "edges": "int",
+   "sheet_open_edges": "int"
+  },
+  "post_conditions": "PASS (FAIL is returned as error.code POSTCONDITION_FAILED with this object in the message)",
+  "details": "tool-specific (e.g. create_curve: sketch, segment, segment_ref; modify_spline: actions, spline state)"
+ }
+}

@@ -1,0 +1,17 @@
+# Curvex — modified from SolidPilot (c) Çağatay Bakan, AGPL-3.0. See NOTICE.md.
+# Packaging for the Curvex surface IR compiler. Optional: the adapter imports it from the
+# repo tree when it is not installed (ir_execution_port.py). Distinct distribution AND import name
+# from the original's `solidpilot-pycompiler` / `pycompiler`, so both can be installed side by side.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "curvex-curvex_compiler"
+version = "1.0.0"
+description = "Curvex: deterministic surface Feature Graph IR -> SolidWorks tool-call compiler (no LLM below MCP)"
+requires-python = ">=3.9"
+license = { text = "AGPL-3.0-only" }
+
+[tool.setuptools]
+packages = ["curvex_compiler", "curvex_compiler.tests"]

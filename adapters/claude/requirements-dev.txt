@@ -1,0 +1,8 @@
+-r requirements.txt
+
+# Dev/test only.
+pytest>=8.0.0
+
+# Optional editable install of the Curvex surface IR compiler (`import curvex_compiler`); the adapter
+# falls back to a sys.path insert when it is not installed (ir_execution_port.py).
+-e ../../compiler/solidworks
